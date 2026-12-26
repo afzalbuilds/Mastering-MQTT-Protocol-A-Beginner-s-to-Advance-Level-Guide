@@ -1,0 +1,4 @@
+# Python keeps a compiled copy of settings.py in this folder, with your password in it
+__pycache__/
+# the virtual environment (only needed on Bookworm)
+mqtt-env/

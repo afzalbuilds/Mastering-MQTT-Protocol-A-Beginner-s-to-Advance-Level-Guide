@@ -1,0 +1,6 @@
+# Your own passwords for Project 3. Only .env.example belongs into the repository.
+.env
+
+# Files that Python and macOS leave behind
+__pycache__/
+.DS_Store

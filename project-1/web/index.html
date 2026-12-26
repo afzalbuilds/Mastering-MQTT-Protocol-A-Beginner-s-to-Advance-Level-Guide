@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Room climate</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX" crossorigin="anonymous">
+</head>
+<body>
+  <main class="container py-5">
+    <h1 class="mb-4">Room climate</h1>
+    <div class="row g-4">
+      <div class="col-sm-6">
+        <h2 class="h5 text-secondary">Temperature</h2>
+        <p class="display-1 mb-0" id="temperature">--</p>
+      </div>
+      <div class="col-sm-6">
+        <h2 class="h5 text-secondary">Humidity</h2>
+        <p class="display-1 mb-0" id="humidity">--</p>
+      </div>
+    </div>
+    <p class="mt-4 mb-1" id="updated">No values yet</p>
+    <p class="text-secondary" id="status" role="status">Connecting to the broker</p>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.1/dist/mqtt.min.js"
+          integrity="sha384-gf4djWDygxMaQPbjYqXMQ5debULwSwvKASjpxbwePfeJXOWp/h4naSWT4LEX5FwM" crossorigin="anonymous"></script>
+  <script>
+    // ---- Your settings ----
+    const BROKER   = "ws://YOUR_BROKER_ADDRESS:9000";  // the WebSocket port, not 1883
+    const USERNAME = "YOUR_WEB_USER";                  // a user that may only read this topic
+    const PASSWORD = "YOUR_WEB_PASSWORD";              // every visitor of the page can see this
+    const TOPIC    = "/afzal-home/room/temperature";
+    // -----------------------
+
+    const show = (id, text) => { document.getElementById(id).textContent = text; };
+
+    // MQTT.js picks a random client ID and connects again by itself after a break.
+    const client = mqtt.connect(BROKER, { username: USERNAME, password: PASSWORD });
+
+    client.on("connect", () => {
+      show("status", "Connected");
+      client.subscribe(TOPIC);
+    });
+    client.on("reconnect", () => show("status", "Not connected, trying again"));
+    client.on("error", (error) => show("status", error.message));
+
+    client.on("message", (topic, message, packet) => {
+      let data;
+      try {
+        data = JSON.parse(message.toString());
+      } catch {
+        console.warn("This message is not JSON:", message.toString());
+        return;
+      }
+      show("temperature", data.Temp + " °C");
+      show("humidity", data.Hum + " %");
+      // A retained message is the last value the broker kept, so it can be old.
+      const time = new Date().toLocaleTimeString();
+      show("updated", packet.retain ? "Last value the broker kept" : "Updated at " + time);
+    });
+  </script>
+</body>
+</html>

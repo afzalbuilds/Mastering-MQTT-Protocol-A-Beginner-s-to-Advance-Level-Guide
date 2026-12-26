@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My room</title>
+  <style>
+    body { max-width: 26rem; margin: 3rem auto; padding: 0 1rem; font: 18px/1.5 system-ui, sans-serif; color: #0f2230; background: #f3f6f7; }
+    form, table { width: 100%; background: #fff; border: 1px solid #d3dde2; border-radius: 12px; padding: 1rem; box-sizing: border-box; }
+    label { display: block; margin-bottom: .75rem; }
+    input { display: block; width: 100%; box-sizing: border-box; padding: .5rem; font: inherit; border: 1px solid #8fa1ab; border-radius: 8px; }
+    th { text-align: left; font-weight: 400; color: #526673; }
+    td { text-align: right; font-weight: 700; }
+    button { width: 100%; margin-top: 1rem; padding: .75rem; font: inherit; font-weight: 700; color: #fff; background: #007c74; border: 0; border-radius: 8px; cursor: pointer; }
+    button:disabled { background: #8fa1ab; cursor: default; }
+  </style>
+</head>
+<body>
+  <h1>My room</h1>
+
+  <form id="login">
+    <label>User name <input id="user" autocomplete="username"></label>
+    <label>Password <input id="password" type="password" autocomplete="current-password"></label>
+    <button>Connect</button>
+  </form>
+
+  <p id="status">Not connected</p>
+
+  <table>
+    <tr><th>Temperature</th><td id="temperature">-</td></tr>
+    <tr><th>Humidity</th><td id="humidity">-</td></tr>
+    <tr><th>Reading</th><td id="reading">-</td></tr>
+    <tr><th>Light</th><td id="light">-</td></tr>
+  </table>
+
+  <button id="switch" disabled>Switch on</button>
+
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.1/dist/mqtt.min.js"></script>
+  <script>
+    // Only the address of the broker is written here. Never write a password into a web page:
+    // everyone who opens the page can read it.
+    const BROKER = "ws://YOUR_BROKER_ADDRESS:9000";         // the WebSocket port from Section 5
+
+    const TOPIC_TEMPERATURE = "/afzal-home/room/temperature";
+    const TOPIC_LED = "/afzal-home/room/led";               // commands: On or Off
+    const TOPIC_LED_STATE = "/afzal-home/room/led/state";   // what the LED really does
+
+    const button = document.getElementById("switch");
+    const show = (id, text) => { document.getElementById(id).textContent = text; };
+    let client;
+    let ledState = "";
+
+    document.getElementById("login").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (client) client.end(true);
+      show("status", "Connecting...");
+
+      client = mqtt.connect(BROKER, {
+        username: document.getElementById("user").value,
+        password: document.getElementById("password").value
+      });
+
+      client.on("connect", () => {
+        show("status", "Connected");
+        client.subscribe([TOPIC_TEMPERATURE, TOPIC_LED_STATE], { qos: 1 });
+      });
+      client.on("message", onMessage);
+      client.on("error", (error) => show("status", error.message));
+      client.on("reconnect", () => show("status", "Connection lost, trying again..."));
+      client.on("close", () => { button.disabled = true; });
+    });
+
+    button.addEventListener("click", () => {
+      if (!client.connected) return;                        // first check, then send
+      client.publish(TOPIC_LED, ledState === "On" ? "Off" : "On", { qos: 1 });
+    });
+
+    function onMessage(topic, payload, packet) {
+      const text = payload.toString();
+      if (topic === TOPIC_LED_STATE) showLight(text);
+      else showReading(text, packet.retain);
+    }
+
+    function showLight(text) {                              // On, Off or Offline, sent by the Raspberry Pi
+      ledState = text;
+      show("light", text);
+      button.textContent = text === "On" ? "Switch off" : "Switch on";
+      button.disabled = text === "Offline";
+    }
+
+    function showReading(text, stored) {                    // {"Temp":28.4,"Hum":41.0}
+      try {
+        const { Temp, Hum } = JSON.parse(text);
+        show("temperature", Temp.toFixed(1) + " °C");
+        show("humidity", Hum.toFixed(1) + " %");
+        show("reading", stored ? "stored, may be old" : "live");
+      } catch {
+        show("reading", "not understood");
+      }
+    }
+  </script>
+</body>
+</html>

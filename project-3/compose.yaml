@@ -1,0 +1,76 @@
+# Project 3: broker, Node-RED, InfluxDB and Grafana with one command.
+#   start:  docker compose up -d --build
+#   stop:   docker compose down          (your values stay)
+#   delete: docker compose down -v       (deletes all stored values too)
+# The passwords are in the file .env. Copy .env.example to .env first and write your own ones.
+
+name: mqtt-dashboard
+
+services:
+  broker:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports:
+      - "1884:1883"                     # 1883 may already be used by your own Mosquitto
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - broker-data:/mosquitto/data
+    environment:
+      MQTT_USER: ${MQTT_USER}
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+    # writes the user from .env into the password file, then starts the broker
+    command: >
+      sh -c 'rm -f /mosquitto/data/passwords && mosquitto_passwd -b -c /mosquitto/data/passwords "$$MQTT_USER" "$$MQTT_PASSWORD"
+      && chown mosquitto:mosquitto /mosquitto/data/passwords && chmod 600 /mosquitto/data/passwords
+      && exec mosquitto -c /mosquitto/config/mosquitto.conf'
+
+  influxdb:
+    image: influxdb:2
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8086:8086"           # 127.0.0.1: only this computer can open the page
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+      - influxdb-config:/etc/influxdb2
+    environment:                        # used only at the first start
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUXDB_USER}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUXDB_PASSWORD}
+      DOCKER_INFLUXDB_INIT_ORG: home
+      DOCKER_INFLUXDB_INIT_BUCKET: sensors
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUXDB_TOKEN}
+
+  node-red:
+    build:
+      dockerfile_inline: |
+        FROM nodered/node-red:latest
+        RUN npm install --no-audit --no-fund node-red-contrib-influxdb@0.7.0
+    restart: unless-stopped
+    depends_on: [broker, influxdb]
+    ports:
+      - "127.0.0.1:1880:1880"
+    volumes:
+      - node-red-data:/data
+    environment:
+      TZ: ${TIMEZONE}
+
+  grafana:
+    image: grafana/grafana:latest
+    restart: unless-stopped
+    depends_on: [influxdb]
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"       # do not download extra plugins at the start
+
+volumes:
+  broker-data:
+  influxdb-data:
+  influxdb-config:
+  node-red-data:
+  grafana-data:
